@@ -28,19 +28,52 @@ if uploaded_file is not None:
         result=extract_pdf_pages(pdf_bytes,uploaded_file.name)
         if result["status"]=="success":
             st.success("PDF Extraction successful!!")
-            st.write(f"**Document:**{result['source']}")
-            st.write(f"**Total Pages:**{result['total_pages']}")
+            # -------------------------
+            # DOCUMENT SUMMARY
+            # -------------------------
+
+            st.subheader("Document Summary")
+            col1,col2,col3,col4=st.columns(4)
+
+            col1.metric("Total Pages",result["total_pages"])
+            col2.metric("Total Characters",result["total_chars"])
+            col3.metric("Total Words",result["total_words"])
+            col4.metric("File Size",f"{result['file_size_bytes'] / 1024:.1f} KB")
+
+            st.write(f"**Source:**{result['source']}")
             st.write(f"**Document ID:**{result['document_id']}")
+            st.write(f"**Total Pages:**{result['total_pages']}")
+
+            # -------------------------
+            # QUALITY WARNINGS
+            # -------------------------
+
+            st.subheader("Extraction Quality")
 
             if result["empty_pages"]:
-                st.warning("No text is extracted from pages: "
-                f"{result["empty_pages"]}."
-                "These may be blank or scanned pages.")
+                st.warning("Empty pages: " f"{result['empty_pages']}")
+
+            if result["low_text_pages"]:
+                st.warning("Low-text pages: " f"{result['low_text_pages']}")
+
+            if not result["warnings"]:
+                st.success("No extraction warnings detected.") 
+
+            else:
+                for warning in result["warnings"]:
+                    st.warning(warning)
+
+            # -------------------------
+            # PAGE PREVIEW
+            # -------------------------
+
+            st.subheader("Page-wise Text Preview")
 
             for page in result["pages"]:
                 with st.expander(
-                    f"Page{page["page_number"]}"
-                    f"({page['char_count']} characters)"
+                    f"Page{page["page_number"]} "
+                    f"| {page['word_count']} words "
+                    f"| {page['char_count']} characters"
                 ):
                     if page["text"]:
                         st.text_area(
