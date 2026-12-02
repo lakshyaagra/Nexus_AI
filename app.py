@@ -2,6 +2,7 @@ import streamlit as st
 
 from src.rag_pipeline import run_rag_pipeline
 from src.pdf_loader import extract_pdf_pages
+from src.chunker import chunk_pages
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -84,6 +85,46 @@ if uploaded_file is not None:
                         )
                     else:
                         st.warning("No text extracted from this page.")
+
+            # -------------------------
+            # CHUNKING SECTION
+            # -------------------------
+            st.divider()
+            st.header("Document Chunking")
+            chunk_size = st.number_input("Chunk size (words)",min_value=10,max_value=2000,value=200,step=10)
+            overlap = st.number_input("Chunk overlap (words)",min_value=0,max_value=int(chunk_size)-1,
+                                                                value=min(40,int(chunk_size)-1),step=5)
+
+            if st.button("Generate Chunks"):
+                chunks = chunk_pages(result["pages"],chunk_size=int(chunk_size),overlap=int(overlap))
+
+                st.session_state["nexus_chunks"]=chunks
+                st.session_state["nexus_chunk_document"]=(result["document_id"])
+
+            # DISPLAY GENERATED CHUNKS
+            chunks=st.session_state.get("nexus_chunks",[])
+            current_document=st.session_state.get("nexus_chunk_document")
+
+            if (chunks and current_document == result["document_id"]):
+                st.success(f"Generated {len(chunks)} chunks successfully.")
+
+                st.metric("Total Chunks",len(chunks))
+
+                for chunk in chunks:
+                    with st.expander(
+                        f"Chunk {chunk['chunk_index']} | "
+                        f"{chunk['word_count']} words | "
+                        f"Pages {chunk['page_numbers']}"
+                    ):
+                        st.write(f"**Chunk ID:** {chunk['chunk_id']}")
+                        st.write(f"**Source:** {chunk['source']}")
+                        st.write(
+                            f"**Word range:** "
+                            f"{chunk['start_word']} – "
+                            f"{chunk['end_word']}"
+                        )
+                        st.write("**Chunk text:**")
+                        st.write(chunk["text"])
         else:
             st.error(result["message"])
 
