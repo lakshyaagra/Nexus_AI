@@ -3,6 +3,7 @@ import streamlit as st
 from src.rag_pipeline import run_rag_pipeline
 from src.pdf_loader import extract_pdf_pages
 from src.chunker import chunk_pages
+from src.embedder import embed_chunks
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -96,10 +97,11 @@ if uploaded_file is not None:
                                                                 value=min(40,int(chunk_size)-1),step=5)
 
             if st.button("Generate Chunks"):
-                chunks = chunk_pages(result["pages"],chunk_size=int(chunk_size),overlap=int(overlap))
+                chunks = chunk_pages(result["pages"], chunk_size=int(chunk_size), overlap=int(overlap))
 
-                st.session_state["nexus_chunks"]=chunks
-                st.session_state["nexus_chunk_document"]=(result["document_id"])
+                st.session_state["nexus_chunks"] = chunks
+                st.session_state["nexus_chunk_document"] = (result["document_id"])
+                st.session_state.pop("nexus_embedded_chunks", None)
 
             # DISPLAY GENERATED CHUNKS
             chunks=st.session_state.get("nexus_chunks",[])
@@ -125,8 +127,39 @@ if uploaded_file is not None:
                         )
                         st.write("**Chunk text:**")
                         st.write(chunk["text"])
+
+            # ------------------
+            # EMBEDDINGS SECTION
+            # ------------------
+
+            st.divider()
+            st.subheader("Generate Embeddings")
+            current_chunks = st.session_state.get("nexus_chunks", [])
+
+            if current_chunks and current_document == result["document_id"]:
+                if st.button("Generate Chunk Embeddings"):
+                    with st.spinner("Generating embeddings..."):
+                        embedded_chunks = embed_chunks(current_chunks)
+                        st.session_state["nexus_embedded_chunks"] = embedded_chunks
+
+                    st.success(f"Generated {len(embedded_chunks)} embeddings!")
+
+                embedded_chunks = st.session_state.get("nexus_embedded_chunks", [])
+
+                if embedded_chunks:
+                    st.write("Embedded chunks:", len(embedded_chunks))
+                    first_chunk = embedded_chunks[0]
+                    st.write("Embedding dimension:", first_chunk["embedding_dimension"])
+                    st.write("Embedding model:", first_chunk["embedding_model"])
+
+                    with st.expander("View first embedding"):
+                        st.write(first_chunk["embedding"][:10])
+            else:
+                st.info("Generate document chunks before generating embeddings.")
         else:
             st.error(result["message"])
+
+        
 
 # QUERY
 
