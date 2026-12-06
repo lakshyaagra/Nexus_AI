@@ -148,12 +148,22 @@ if uploaded_file is not None:
 
                 if embedded_chunks:
                     st.write("Embedded chunks:", len(embedded_chunks))
-                    first_chunk = embedded_chunks[0]
-                    st.write("Embedding dimension:", first_chunk["embedding_dimension"])
-                    st.write("Embedding model:", first_chunk["embedding_model"])
+                    st.write("Embedding dimension:", embedded_chunks[0]["embedding_dimension"])
+                    st.write("Embedding model:", embedded_chunks[0]["embedding_model"])
 
-                    with st.expander("View first embedding"):
-                        st.write(first_chunk["embedding"][:10])
+                    selected_idx = st.selectbox(
+                        "Select chunk to inspect embedding",
+                        options=range(len(embedded_chunks)),
+                        format_func=lambda i: (
+                            f"Chunk {embedded_chunks[i]['chunk_index']} "
+                            f"({embedded_chunks[i]['word_count']} words)"
+                        ),
+                    )
+                    show_full = st.checkbox("Show all 384 values", value=False)
+
+                    chosen_embedding = embedded_chunks[selected_idx]["embedding"]
+                    with st.expander("View embedding vector", expanded=True):
+                        st.write(chosen_embedding if show_full else chosen_embedding[:10])
             else:
                 st.info("Generate document chunks before generating embeddings.")
         else:
