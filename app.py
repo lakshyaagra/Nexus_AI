@@ -4,6 +4,7 @@ from src.rag_pipeline import run_rag_pipeline
 from src.pdf_loader import extract_pdf_pages
 from src.chunker import chunk_pages
 from src.embedder import embed_chunks
+from src.vector_store import NexusVectorStore
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -73,7 +74,7 @@ if uploaded_file is not None:
 
             for page in result["pages"]:
                 with st.expander(
-                    f"Page{page["page_number"]} "
+                    f"Page{page['page_number']} "
                     f"| {page['word_count']} words "
                     f"| {page['char_count']} characters"
                 ):
@@ -82,7 +83,7 @@ if uploaded_file is not None:
                             "Extracted Text",
                             value=page["text"],
                             height=250,
-                            key=f"page_{page["page_number"]}"
+                            key=f"page_{page['page_number']}"
                         )
                     else:
                         st.warning("No text extracted from this page.")
@@ -133,6 +134,11 @@ if uploaded_file is not None:
             # ------------------
 
             st.divider()
+
+            store = NexusVectorStore()
+            st.subheader("Nexus Vector Database")
+            st.metric("Stored chunks", store.count())
+
             st.subheader("Generate Embeddings")
             current_chunks = st.session_state.get("nexus_chunks", [])
 
@@ -142,6 +148,7 @@ if uploaded_file is not None:
                         embedded_chunks = embed_chunks(current_chunks)
                         st.session_state["nexus_embedded_chunks"] = embedded_chunks
 
+
                     st.success(f"Generated {len(embedded_chunks)} embeddings!")
 
                 embedded_chunks = st.session_state.get("nexus_embedded_chunks", [])
@@ -150,6 +157,14 @@ if uploaded_file is not None:
                     st.write("Embedded chunks:", len(embedded_chunks))
                     st.write("Embedding dimension:", embedded_chunks[0]["embedding_dimension"])
                     st.write("Embedding model:", embedded_chunks[0]["embedding_model"])
+
+                    if st.button("Save Embeddings to Nexus Database"):
+                        try:
+                            processed = store.upsert_chunks(embedded_chunks)
+                            st.success(f"Successfully processed {processed} chunks!")
+                            st.rerun()
+                        except Exception as error:
+                            st.error(f"Database error: {error}")
 
                     selected_idx = st.selectbox(
                         "Select chunk to inspect embedding",
@@ -169,8 +184,6 @@ if uploaded_file is not None:
         else:
             st.error(result["message"])
 
-        
-
 # QUERY
 
 query = st.text_input(
@@ -184,19 +197,19 @@ if st.button("Ask Nexus"):
         st.warning("Please enter a question.")
 
     else:
-        result = run_rag_pipeline(query)
+        rag_result = run_rag_pipeline(query)
 
-        if result["status"] == "success":
+        if rag_result["status"] == "success":
 
-            st.success(result["message"])
+            st.success(rag_result["message"])
 
             st.write("**Your query:**")
-            st.write(result["query"])
+            st.write(rag_result["query"])
 
             st.write("**Retrieved chunks:**")
-            st.write(result["retrieved_chunks"])
+            st.write(rag_result["retrieved_chunks"])
 
             st.info("LLM answer generation will be implemented later.")
 
         else:
-            st.error(result["message"])
+            st.error(rag_result["message"])
