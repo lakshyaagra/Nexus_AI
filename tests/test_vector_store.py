@@ -32,10 +32,17 @@ class TestNexusVectorStore(unittest.TestCase):
 
     # Another special unittest.TestCase lifecycle method that runs after every test
     # finishes (even if the test failed).
+    
     def tearDown(self):
-        self.store = None  # Removes the Python reference to the NexusVectorStore instance.
-        gc.collect()   # Forces Python's garbage collector to run immediately.
-        self.temp_dir.cleanup()  # Permanently deletes the temporary folder and all ChromaDB files created.
+        if getattr(self, "store", None) is not None:
+            self.store.collection = None
+            self.store.client = None
+            self.store = None     # Removes the Python reference to the NexusVectorStore instance.
+        gc.collect()    # Forces Python's garbage collector to run immediately.
+        try:
+            self.temp_dir.cleanup()  # Permanently deletes the temporary folder and all ChromaDB files created.
+        except PermissionError:
+            pass
 
     def test_insert_and_count(self):
         self.store.upsert_chunks([make_chunk()])
