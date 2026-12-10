@@ -5,6 +5,7 @@ from src.pdf_loader import extract_pdf_pages
 from src.chunker import chunk_pages
 from src.embedder import embed_chunks
 from src.vector_store import NexusVectorStore
+from src.retriever import NexusRetriever
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -186,30 +187,59 @@ if uploaded_file is not None:
 
 # QUERY
 
+st.divider()
+st.header("Ask Your Knowledge Base")
+
 query = st.text_input(
     "Enter your question",
-    placeholder="What would you like to know?"
+    placeholder="What does this document explain?"
 )
 
-if st.button("Ask Nexus"):
+top_k = st.slider("Number of results (Top-K)",min_value=1,max_value=10,value=5)
 
+source_filter = st.text_input("Filter by source (optional)",placeholder="e.g. machine_learning.pdf")
+
+similarity_threshold = st.number_input(
+    "Minimum similarity (optional)",
+    min_value=-1.0,max_value=1.0,value=-1.0,step=0.05
+)
+
+if st.button("Search Knowledge Base"):
     if not query.strip():
         st.warning("Please enter a question.")
 
     else:
-        rag_result = run_rag_pipeline(query)
+        try:
+            retriever = NexusRetriever()
+            with st.spinner("Searching relevant chunks..."):
+                results=retriever.retrieve(
+                    query=query,
+                    top_k=top_k,
+                    source=source_filter.strip() or None,
+                    min_similarity=(
+                        None
+                        if similarity_threshold == -1.0
+                        else similarity_threshold
+                    )
+                )
+            if not results:
+                st.info("No relevant chunks found.")
+            else:
+                st.success(f"Retrieved {len(results)} relevant chunks.")
 
-        if rag_result["status"] == "success":
+                for rank, result in enumerate(results, start=1):
+                    metadata = result["metadata"]
+                    with st.expander(
+                        f"Result {rank} | Similarity: "
+                        f"{result['similarity']:.4f}"
+                    ):
+                        st.write(result["text"])
+                        st.caption(
+                            f"Source: {metadata['source']} | "
+                            f"Pages: {metadata['page_numbers']}"
+                        )
+                        st.caption(f"Chunk ID: {result['chunk_id']}")
+                        st.caption(f"Distance: {result['distance']:.4f}")
 
-            st.success(rag_result["message"])
-
-            st.write("**Your query:**")
-            st.write(rag_result["query"])
-
-            st.write("**Retrieved chunks:**")
-            st.write(rag_result["retrieved_chunks"])
-
-            st.info("LLM answer generation will be implemented later.")
-
-        else:
-            st.error(rag_result["message"])
+        except Exception as error:
+            st.error(f"Retrieval failed: {error}")
