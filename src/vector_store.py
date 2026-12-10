@@ -77,19 +77,37 @@ class NexusVectorStore:
         )
         return len(ids)
 
-    def search(self,query_embedding,top_k=5,document_id=None):
+    def search(self,query_embedding,top_k=5,document_id=None,source=None):
         """
-        Retrieve the most similar chunks.
+        Retrieve similar chunks with optional metadata filters.
         """
         if len(query_embedding) != EMBEDDING_DIMENSION:
             raise ValueError("Invalid query embedding dimension")
+
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
+            raise ValueError("top_k must be a positive integer")
+    
         if self.collection.count() == 0:
             return []
 
-        filters = None
+        conditions = []
 
         if document_id:
-            filters = {"document_id": str(document_id)}
+            conditions.append({
+                "document_id": str(document_id)
+            })
+
+        if source:
+            conditions.append({
+                "source": str(source)
+            })
+
+        if len(conditions) == 0:
+            filters = None
+        elif len(conditions) == 1:
+            filters = conditions[0]
+        else:
+            filters = {"$and": conditions}
 
         results = self.collection.query(
             query_embeddings=[query_embedding],
