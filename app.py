@@ -1,6 +1,6 @@
 import streamlit as st
 
-from src.rag_pipeline import run_rag_pipeline
+from src.rag_pipeline import ask_nexus
 from src.pdf_loader import extract_pdf_pages
 from src.chunker import chunk_pages
 from src.embedder import embed_chunks
@@ -20,11 +20,16 @@ st.write(
     "Upload your Knowledge document & ask a question about your information."
 )
 
-uploaded_file=st.file_uploader(
-    "Upload a Pdf File",type=["pdf"]
+uploaded_files=st.file_uploader(
+    "Upload Pdf Files",type=["pdf"],accept_multiple_files=True
 )
 
-if uploaded_file is not None:
+if uploaded_files:
+    selected_name = st.selectbox(
+        "Select a PDF to process",
+        options=[f.name for f in uploaded_files]
+    )
+    uploaded_file = next(f for f in uploaded_files if f.name == selected_name)
     if uploaded_file.size >20*1024*1024:
         st.error("File is too large. Maximum 20 MB is allowed.")
     else:
@@ -84,7 +89,7 @@ if uploaded_file is not None:
                             "Extracted Text",
                             value=page["text"],
                             height=250,
-                            key=f"page_{page['page_number']}"
+                            key=f"{result['document_id']}_page_{page['page_number']}"
                         )
                     else:
                         st.warning("No text extracted from this page.")
@@ -185,61 +190,81 @@ if uploaded_file is not None:
         else:
             st.error(result["message"])
 
-# QUERY
+# UNIFIED QUERY & RAG GENERATION
 
 st.divider()
-st.header("Ask Your Knowledge Base")
+st.header("Ask Nexus")
 
-query = st.text_input(
-    "Enter your question",
-    placeholder="What does this document explain?"
+question = st.text_input(
+    "Ask a question about your uploaded documents",
+    placeholder="e.g. What projects and technologies are listed in this document?",
+    key="nexus_question"
 )
 
-top_k = st.slider("Number of results (Top-K)",min_value=1,max_value=10,value=5)
+with st.expander("Retrieval Settings (Optional)"):
+    top_k = st.slider("Number of chunks (Top-K)", min_value=1, max_value=10, value=3)
+    source_filter = st.text_input("Filter by PDF filename", placeholder="e.g. resume.pdf")
+    similarity_threshold = st.number_input(
+        "Minimum similarity (-1.0 = no filter)",
+        min_value=-1.0, max_value=1.0, value=-1.0, step=0.05
+    )
 
-source_filter = st.text_input("Filter by source (optional)",placeholder="e.g. machine_learning.pdf")
+col1, col2 = st.columns(2)
+generate_clicked = col1.button("Generate Answer (RAG)", type="primary")
+search_only_clicked = col2.button("Search Chunks Only (Debug)")
 
-similarity_threshold = st.number_input(
-    "Minimum similarity (optional)",
-    min_value=-1.0,max_value=1.0,value=-1.0,step=0.05
-)
-
-if st.button("Search Knowledge Base"):
-    if not query.strip():
+if generate_clicked or search_only_clicked:
+    if not question.strip():
         st.warning("Please enter a question.")
-
     else:
-        try:
-            retriever = NexusRetriever()
-            with st.spinner("Searching relevant chunks..."):
-                results=retriever.retrieve(
-                    query=query,
-                    top_k=top_k,
-                    source=source_filter.strip() or None,
-                    min_similarity=(
-                        None
-                        if similarity_threshold == -1.0
-                        else similarity_threshold
+        retriever = NexusRetriever()
+        min_sim = None if similarity_threshold == -1.0 else similarity_threshold
+        src = source_filter.strip() or None
+
+        if generate_clicked:
+            with st.spinner("Nexus is thinking..."):
+                try:
+                    result = ask_nexus(
+                        question=question,
+                        retriever=retriever,
+                        top_k=top_k,
+                        source=src,
+                        min_similarity=min_sim,
                     )
-                )
-            if not results:
-                st.info("No relevant chunks found.")
-            else:
-                st.success(f"Retrieved {len(results)} relevant chunks.")
 
-                for rank, result in enumerate(results, start=1):
-                    metadata = result["metadata"]
-                    with st.expander(
-                        f"Result {rank} | Similarity: "
-                        f"{result['similarity']:.4f}"
-                    ):
-                        st.write(result["text"])
-                        st.caption(
-                            f"Source: {metadata['source']} | "
-                            f"Pages: {metadata['page_numbers']}"
-                        )
-                        st.caption(f"Chunk ID: {result['chunk_id']}")
-                        st.caption(f"Distance: {result['distance']:.4f}")
+                    st.subheader("Answer")
+                    st.write(result["answer"])
 
-        except Exception as error:
-            st.error(f"Retrieval failed: {error}")
+                    if result["retrieved_chunks"]:
+                        with st.expander("Retrieved Context (Used by Gemini)"):
+                            for rank, chunk in enumerate(result["retrieved_chunks"], start=1):
+                                meta = chunk["metadata"]
+                                st.markdown(
+                                    f"**Chunk {rank}** | Similarity: `{chunk['similarity']:.4f}` | "
+                                    f"Source: `{meta['source']}` (Pages: {meta['page_numbers']})"
+                                )
+                                st.write(chunk["text"])
+                                st.divider()
+                except Exception as e:
+                    st.error(f"Something went wrong: {e}")
+
+        elif search_only_clicked:
+            with st.spinner("Searching relevant chunks..."):
+                try:
+                    results = retriever.retrieve(
+                        query=question,
+                        top_k=top_k,
+                        source=src,
+                        min_similarity=min_sim
+                    )
+                    if not results:
+                        st.info("No relevant chunks found.")
+                    else:
+                        st.success(f"Retrieved {len(results)} relevant chunks.")
+                        for rank, item in enumerate(results, start=1):
+                            meta = item["metadata"]
+                            with st.expander(f"Result {rank} | Similarity: {item['similarity']:.4f}"):
+                                st.write(item["text"])
+                                st.caption(f"Source: {meta['source']} | Pages: {meta['page_numbers']}")
+                except Exception as error:
+                    st.error(f"Retrieval failed: {error}")
