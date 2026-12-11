@@ -1,3 +1,5 @@
+from src.prompts import build_rag_prompt
+
 import os
 from google import genai
 from dotenv import load_dotenv
@@ -20,18 +22,10 @@ def generate_answer(question, context):
     if not context or not context.strip():
         raise ValueError("Context cannot be empty")
 
-    prompt = f"""
-You are Nexus, an AI knowledge assistant.
-Answer the user's question using the provided context.
-
-Context:
-{context}
-
-User Question:
-{question}
-
-Provide a clear and understandable answer.
-"""
+    prompt = build_rag_prompt(
+        question=question,
+        context=context
+    )
 
     response = client.models.generate_content(
         model=MODEL_NAME,
