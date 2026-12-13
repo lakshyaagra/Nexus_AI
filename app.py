@@ -232,19 +232,48 @@ if generate_clicked or search_only_clicked:
                         min_similarity=min_sim,
                     )
 
-                    st.subheader("Answer")
-                    st.write(result["answer"])
+                    st.subheader("Nexus Answer")
+                    st.markdown(result["answer"])
 
-                    if result["retrieved_chunks"]:
-                        with st.expander("Retrieved Context (Used by Gemini)"):
-                            for rank, chunk in enumerate(result["retrieved_chunks"], start=1):
-                                meta = chunk["metadata"]
-                                st.markdown(
-                                    f"**Chunk {rank}** | Similarity: `{chunk['similarity']:.4f}` | "
-                                    f"Source: `{meta['source']}` (Pages: {meta['page_numbers']})"
+                    if result["citation_validation"]["valid"]:
+
+                        if result["sources"]:
+
+                            st.subheader("Sources")
+
+                            for source in result["sources"]:
+
+                                citation_id = source["citation_id"]
+                                filename = source["source"]
+                                pages = source["page_numbers"]
+
+                                page_text = (
+                                    ", ".join(map(str, pages))
+                                    if pages
+                                    else "Page information unavailable"
                                 )
-                                st.write(chunk["text"])
-                                st.divider()
+
+                                st.markdown(
+                                    f"**[{citation_id}]** {filename} — "
+                                    f"Pages: {page_text}"
+                                )
+
+                        else:
+                            st.info("No sources were cited in this answer.")
+
+                    else:
+                        st.warning(
+                            "Some citation references were invalid. "
+                            "The answer has not been displayed as verified."
+                        )
+
+                    with st.expander("Retrieved Context"):
+                        for index, chunk in enumerate(
+                            result["retrieved_chunks"], start=1
+                        ):
+                            st.write(f"Retrieved Chunk {index}")
+                            st.write(chunk.get("text", chunk.get("document", "")))
+
                 except Exception as e:
                     st.error(f"Something went wrong: {e}")
 
