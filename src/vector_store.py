@@ -150,3 +150,10 @@ class NexusVectorStore:
 
     def count(self):
         return self.collection.count()
+
+    def clear(self):
+        self.client.delete_collection(name=self.collection.name)
+        self.collection = self.client.get_or_create_collection(
+            name=self.collection.name,
+            metadata={"hnsw:space": "cosine"},
+        )
