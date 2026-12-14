@@ -145,6 +145,13 @@ if uploaded_files:
             st.subheader("Nexus Vector Database")
             st.metric("Stored chunks", store.count())
 
+            if st.button("Clear Nexus Database"):
+                store.clear()
+                st.session_state.pop("nexus_chunks", None)
+                st.session_state.pop("nexus_embedded_chunks", None)
+                st.success("Nexus Vector Database cleared!")
+                st.rerun()
+
             st.subheader("Generate Embeddings")
             current_chunks = st.session_state.get("nexus_chunks", [])
 
@@ -232,47 +239,44 @@ if generate_clicked or search_only_clicked:
                         min_similarity=min_sim,
                     )
 
-                    st.subheader("Nexus Answer")
-                    st.markdown(result["answer"])
+                    status = result.get("status")
 
-                    if result["citation_validation"]["valid"]:
-
-                        if result["sources"]:
-
-                            st.subheader("Sources")
-
-                            for source in result["sources"]:
-
-                                citation_id = source["citation_id"]
-                                filename = source["source"]
-                                pages = source["page_numbers"]
-
-                                page_text = (
-                                    ", ".join(map(str, pages))
-                                    if pages
-                                    else "Page information unavailable"
-                                )
-
-                                st.markdown(
-                                    f"**[{citation_id}]** {filename} — "
-                                    f"Pages: {page_text}"
-                                )
-
-                        else:
-                            st.info("No sources were cited in this answer.")
-
+                    if status == "answered":
+                        st.success("Answer generated")
+                        st.markdown(result["answer"])
+                    elif status == "partial":
+                        st.warning("Partially supported answer")
+                        st.markdown(result["answer"])
+                    elif status == "abstained":
+                        st.info("Insufficient document evidence")
+                        st.markdown(result["answer"])
                     else:
-                        st.warning(
-                            "Some citation references were invalid. "
-                            "The answer has not been displayed as verified."
-                        )
+                        st.error("Citation verification failed")
+                        st.markdown(result["answer"])
 
-                    with st.expander("Retrieved Context"):
-                        for index, chunk in enumerate(
-                            result["retrieved_chunks"], start=1
-                        ):
-                            st.write(f"Retrieved Chunk {index}")
-                            st.write(chunk.get("text", chunk.get("document", "")))
+                    if result.get("sources"):
+                        st.subheader("Sources")
+
+                        for source in result["sources"]:
+                            pages = source["page_numbers"]
+                            page_text = (
+                                ", ".join(map(str, pages))
+                                if pages
+                                else "Page information unavailable"
+                            )
+
+                            st.markdown(
+                                f"**[{source['citation_id']}]** "
+                                f"{source['source']} — Pages: {page_text}"
+                            )
+
+                    if result.get("retrieved_chunks"):
+                        with st.expander("Retrieved Context"):
+                            for index, chunk in enumerate(
+                                result["retrieved_chunks"], start=1
+                            ):
+                                st.write(f"Retrieved Chunk {index}")
+                                st.write(chunk.get("text", chunk.get("document", "")))
 
                 except Exception as e:
                     st.error(f"Something went wrong: {e}")
