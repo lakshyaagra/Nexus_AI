@@ -6,6 +6,7 @@ from src.chunker import chunk_pages
 from src.embedder import embed_chunks
 from src.vector_store import NexusVectorStore
 from src.retriever import NexusRetriever
+from src.bm25_retriever import BM25Retriever
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -301,3 +302,62 @@ if generate_clicked or search_only_clicked:
                                 st.caption(f"Source: {meta['source']} | Pages: {meta['page_numbers']}")
                 except Exception as error:
                     st.error(f"Retrieval failed: {error}")
+
+
+st.divider()
+st.header("BM25 Keyword Search")
+
+if st.button("Build / Refresh BM25 Index"):
+
+    try:
+        store= NexusVectorStore()
+        all_chunks = store.get_all_chunks()
+
+        if not all_chunks:
+            st.warning("No chunks found. Upload and store documents first.")
+
+        else:
+            st.session_state.bm25_retriever = BM25Retriever(all_chunks)
+
+            st.success(
+                f"BM25 index built with {len(all_chunks)} chunks."
+            )
+
+    except ValueError as error:
+        st.error(str(error))
+
+
+if "bm25_retriever" in st.session_state:
+
+    bm25_query = st.text_input(
+        "Enter a keyword-based search query",
+        key="bm25_query"
+    )
+
+    bm25_top_k = st.slider("BM25 Top-K",min_value=1,max_value=10,value=3,key="bm25_top_k")
+
+    if st.button("Search with BM25"):
+        try:
+            results = st.session_state.bm25_retriever.retrieve(
+                bm25_query,
+                top_k=bm25_top_k
+            )
+
+            if not results:
+                st.info("No matching chunks found.")
+
+            for result in results:
+                with st.expander(
+                    f"Rank {result['rank']} | "
+                    f"Score: {result['bm25_score']:.4f}"
+                ):
+                    st.write(result["text"])
+                    st.caption(
+                        f"Source: {result.get('source', 'Unknown')}"
+                    )
+                    st.caption(
+                        f"Pages: {result.get('page_numbers', [])}"
+                    )
+
+        except ValueError as error:
+            st.error(str(error))

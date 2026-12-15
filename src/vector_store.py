@@ -157,3 +157,39 @@ class NexusVectorStore:
             name=self.collection.name,
             metadata={"hnsw:space": "cosine"},
         )
+
+    def get_all_chunks(self):
+        results = self.collection.get(
+            include=["documents", "metadatas"]
+        )
+
+        chunks = []
+
+        ids = results.get("ids", [])
+        documents = results.get("documents", [])
+        metadatas = results.get("metadatas", [])
+
+        for chunk_id, document, metadata in zip(
+            ids, documents, metadatas
+        ):
+            metadata = metadata or {}
+
+            page_numbers = metadata.get("page_numbers", [])
+
+            if isinstance(page_numbers, str):
+                page_numbers = [
+                    int(page.strip())
+                    for page in page_numbers.split(",")
+                    if page.strip()
+                ]
+
+            chunk = {
+                "id": chunk_id,
+                "text": document or "",
+                **metadata,
+                "page_numbers": page_numbers
+            }
+
+            chunks.append(chunk)
+
+        return chunks
