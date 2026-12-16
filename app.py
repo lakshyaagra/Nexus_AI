@@ -7,6 +7,7 @@ from src.embedder import embed_chunks
 from src.vector_store import NexusVectorStore
 from src.retriever import NexusRetriever
 from src.bm25_retriever import BM25Retriever
+from src.hybrid_retriever import HybridRetriever
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -326,7 +327,9 @@ if st.button("Build / Refresh BM25 Index"):
     except ValueError as error:
         st.error(str(error))
 
-
+# -------------------------
+#  BM25 SEARCH
+# -------------------------
 if "bm25_retriever" in st.session_state:
 
     bm25_query = st.text_input(
@@ -357,6 +360,68 @@ if "bm25_retriever" in st.session_state:
                     )
                     st.caption(
                         f"Pages: {result.get('page_numbers', [])}"
+                    )
+
+        except ValueError as error:
+            st.error(str(error))
+
+# -------------------------
+# HYBRID SEARCH (DENSE + BM25)
+# -------------------------
+st.divider()
+st.header("Hybrid Search (Dense + BM25)")
+
+if st.button("Build / Refresh Hybrid Search"):
+    if "bm25_retriever" not in st.session_state:
+        st.warning("Build the BM25 index first.")
+    else:
+        st.session_state.hybrid_retriever = HybridRetriever(
+            dense_retriever=NexusRetriever(),
+            bm25_retriever=st.session_state.bm25_retriever,
+            rank_constant=60,
+        )
+        st.success("Hybrid search is ready!")
+
+if "hybrid_retriever" in st.session_state:
+    hybrid_query = st.text_input(
+        "Ask your knowledge base",
+        key="hybrid_query",
+    )
+
+    hybrid_top_k = st.slider(
+        "Hybrid Top-K",
+        min_value=1,
+        max_value=10,
+        value=5,
+        key="hybrid_top_k",
+    )
+
+    if st.button("Search with Hybrid Retrieval"):
+        try:
+            results = st.session_state.hybrid_retriever.retrieve(
+                query=hybrid_query,
+                top_k=hybrid_top_k,
+                dense_top_k=10,
+                bm25_top_k=10,
+            )
+
+            if not results:
+                st.info("No relevant chunks found.")
+
+            for result in results:
+                dense_rank = result.get("dense_rank")
+                bm25_rank = result.get("bm25_rank")
+
+                with st.expander(
+                    f"Rank {result.get('rank', '-')} "
+                    f"| RRF: {result['rrf_score']:.5f} "
+                    f"| Dense: #{dense_rank if dense_rank is not None else '-'} "
+                    f"| BM25: #{bm25_rank if bm25_rank is not None else '-'}"
+                ):
+                    st.write(result["text"])
+                    st.caption(
+                        f"Source: {result.get('source', 'Unknown')} "
+                        f"| Pages: {result.get('page_numbers', [])}"
                     )
 
         except ValueError as error:
