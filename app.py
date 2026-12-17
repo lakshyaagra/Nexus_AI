@@ -9,6 +9,7 @@ from src.retriever import NexusRetriever
 from src.bm25_retriever import BM25Retriever
 from src.hybrid_retriever import HybridRetriever
 from src.multi_query_retreiver import MultiQueryRetriever
+from src.reranker import CrossEncoderReranker
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -523,3 +524,55 @@ if "multi_query_retriever" in st.session_state:
 
 else:
     st.info("Build Hybrid Search and then Multi-Query Search first.")
+
+# -------------------------
+# CROSS-ENCODER RERANKING
+# -------------------------
+st.divider()
+st.header("Cross-Encoder Reranking")
+
+if "reranker" not in st.session_state:
+    with st.spinner("Loading Cross-Encoder reranker model..."):
+        st.session_state.reranker = CrossEncoderReranker()
+
+if "multi_query_retriever" not in st.session_state:
+    st.info("Build Hybrid Search and Multi-Query Search first.")
+else:
+    rerank_question = st.text_input(
+        "Enter a question for reranking",
+        key="rerank_question"
+    )
+
+    if st.button("Run Reranking") and rerank_question.strip():
+        try:
+            with st.spinner("Retrieving candidates and reranking..."):
+                retrieval_output = st.session_state.multi_query_retriever.retrieve(
+                    rerank_question,
+                    top_k=20
+                )
+
+                candidates = retrieval_output["results"]
+
+                final_results = st.session_state.reranker.rerank(
+                    query=rerank_question,
+                    chunks=candidates,
+                    top_k=5
+                )
+
+            st.subheader("Reranked Results")
+
+            if not final_results:
+                st.info("No matching chunks found.")
+
+            for i, chunk in enumerate(final_results, start=1):
+                with st.expander(
+                    f"Rank {i} | Rerank Score: {chunk['rerank_score']:.4f}"
+                ):
+                    st.write(chunk.get("text", ""))
+                    st.caption(
+                        f"Source: {chunk.get('source', 'Unknown')} "
+                        f"| Pages: {chunk.get('page_numbers', [])}"
+                    )
+
+        except Exception as error:
+            st.error(f"Reranking failed: {error}")
