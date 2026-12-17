@@ -8,6 +8,7 @@ from src.vector_store import NexusVectorStore
 from src.retriever import NexusRetriever
 from src.bm25_retriever import BM25Retriever
 from src.hybrid_retriever import HybridRetriever
+from src.multi_query_retreiver import MultiQueryRetriever
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -426,3 +427,99 @@ if "hybrid_retriever" in st.session_state:
 
         except ValueError as error:
             st.error(str(error))
+
+if st.button("Build Multi-Query Search"):
+
+    if "hybrid_retriever" not in st.session_state:
+        st.warning("Build Hybrid Search first.")
+
+    else:
+
+        try:
+            st.session_state.multi_query_retriever = (
+                MultiQueryRetriever(
+                    hybrid_retriever=st.session_state.hybrid_retriever,
+                    rank_constant=60
+                )
+            )
+
+            st.success("Multi-Query Search is ready!")
+
+        except Exception as error:
+            st.error(f"Could not initialize Multi-Query: {error}")
+
+st.divider()
+st.header("Multi-Query Retrieval")
+
+if "multi_query_retriever" in st.session_state:
+
+    multi_query_question = st.text_input(
+        "Ask your question",
+        key="multi_query_question"
+    )
+
+    multi_query_top_k = st.slider(
+        "Multi-Query Top-K",
+        min_value=1,
+        max_value=10,
+        value=5,
+        key="multi_query_top_k"
+    )
+
+    if st.button("Search with Multi-Query"):
+
+        try:
+            output = st.session_state.multi_query_retriever.retrieve(
+                question=multi_query_question,
+                top_k=multi_query_top_k,
+                per_query_top_k=10
+            )
+
+            st.subheader("Generated Queries")
+
+            st.write("**Original:**", output["original_query"])
+            st.write("**Rewritten:**", output["rewritten_query"])
+
+            for index, query in enumerate(
+                output["alternative_queries"],
+                start=1
+            ):
+                st.write(f"**Alternative {index}:** {query}")
+
+            st.write(
+                "**Total searches:**",
+                len(output["search_queries"])
+            )
+
+            st.subheader("Retrieved Results")
+
+            if not output["results"]:
+                st.info("No matching chunks found.")
+
+            for result in output["results"]:
+
+                with st.expander(
+                    f"Rank {result['rank']} | "
+                    f"RRF: {result['rrf_score']:.5f}"
+                ):
+
+                    st.write(result["text"])
+
+                    st.caption(
+                        f"Source: {result.get('source', 'Unknown')}"
+                    )
+
+                    st.caption(
+                        f"Pages: {result.get('page_numbers', [])}"
+                    )
+
+                    st.caption("Matched queries:")
+
+                    for query in result["matched_queries"]:
+                        st.write(f"- {query}")
+
+        except Exception as error:
+            st.error(f"Multi-Query retrieval failed: {error}")
+
+else:
+    st.info("Build Hybrid Search and then Multi-Query Search first.")
