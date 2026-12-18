@@ -10,6 +10,7 @@ from src.bm25_retriever import BM25Retriever
 from src.hybrid_retriever import HybridRetriever
 from src.multi_query_retreiver import MultiQueryRetriever
 from src.reranker import CrossEncoderReranker
+from src.mmr_selector import MMRSelector
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -576,3 +577,73 @@ else:
 
         except Exception as error:
             st.error(f"Reranking failed: {error}")
+
+# -------------------------
+# MMR — DIVERSE CONTEXT SELECTION
+# -------------------------
+st.divider()
+st.header("MMR — Diverse Context Selection")
+
+if "mmr_selector" not in st.session_state:
+    # Reuse the Cross-Encoder's SentenceTransformer model only if it exposes one;
+    # otherwise MMRSelector loads all-MiniLM-L6-v2 once into session_state.
+    st.session_state.mmr_selector = MMRSelector()
+
+if "multi_query_retriever" not in st.session_state or "reranker" not in st.session_state:
+    st.info("Build Hybrid Search and Multi-Query Search first.")
+else:
+    mmr_question = st.text_input(
+        "Enter a question for MMR",
+        key="mmr_question",
+    )
+
+    lambda_value = st.slider(
+        "Relevance vs Diversity",
+        min_value=0.0,
+        max_value=1.0,
+        value=0.5,
+        step=0.1,
+        key="mmr_lambda",
+    )
+
+    if st.button("Run MMR") and mmr_question.strip():
+        try:
+            with st.spinner("Retrieving, reranking, and selecting diverse chunks..."):
+                retrieval_output = st.session_state.multi_query_retriever.retrieve(
+                    mmr_question,
+                    top_k=20,
+                )
+                candidates = retrieval_output["results"]
+
+                reranked_chunks = st.session_state.reranker.rerank(
+                    query=mmr_question,
+                    chunks=candidates,
+                    top_k=20,
+                )
+
+                final_chunks = st.session_state.mmr_selector.select(
+                    query=mmr_question,
+                    chunks=reranked_chunks,
+                    top_k=5,
+                    lambda_mult=lambda_value,
+                )
+
+            st.subheader("Selected Context")
+
+            if not final_chunks:
+                st.info("No diverse chunks selected.")
+
+            for chunk in final_chunks:
+                with st.expander(
+                    f"MMR Rank {chunk['mmr_rank']} | "
+                    f"MMR: {chunk['mmr_score']:.4f} | "
+                    f"Rerank: {chunk.get('rerank_score', 0.0):.4f}"
+                ):
+                    st.write(chunk.get("text", ""))
+                    st.caption(
+                        f"Source: {chunk.get('source', 'Unknown')} "
+                        f"| Pages: {chunk.get('page_numbers', [])}"
+                    )
+
+        except Exception as error:
+            st.error(f"MMR selection failed: {error}")
