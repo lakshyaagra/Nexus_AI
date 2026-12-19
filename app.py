@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 
 from src.rag_pipeline import ask_nexus
@@ -11,6 +12,14 @@ from src.hybrid_retriever import HybridRetriever
 from src.multi_query_retreiver import MultiQueryRetriever
 from src.reranker import CrossEncoderReranker
 from src.mmr_selector import MMRSelector
+from google import genai
+from src.context_packer import ContextPacker
+from dotenv import load_dotenv
+
+load_dotenv()
+
+api_key = os.getenv("GEMINI_API_KEY")
+model = os.getenv("GEMINI_MODEL")
 
 st.set_page_config(
     page_title="Nexus AI Knowledge Workspace",
@@ -647,3 +656,96 @@ else:
 
         except Exception as error:
             st.error(f"MMR selection failed: {error}")
+
+
+# -------------------------
+# TOKEN-AWARE CONTEXT PACKING
+# -------------------------
+st.divider()
+st.header("Token-Aware Context Packing")
+
+if "context_packer" not in st.session_state:
+    if not api_key or not model:
+        st.error("GEMINI_API_KEY or GEMINI_MODEL is missing in your .env file.")
+    else:
+        client = genai.Client(api_key=api_key)
+
+        def count_gemini_tokens(text):
+            if not text:
+                return 0
+            response = client.models.count_tokens(
+                model=model,
+                contents=text
+            )
+            return response.total_tokens
+
+        st.session_state.context_packer = ContextPacker(
+            token_counter=count_gemini_tokens
+        )
+
+if (
+    "multi_query_retriever" not in st.session_state
+    or "reranker" not in st.session_state
+    or "mmr_selector" not in st.session_state
+    or "context_packer" not in st.session_state
+):
+    st.info("Build Hybrid Search and Multi-Query Search first (and ensure GEMINI_API_KEY/GEMINI_MODEL are set).")
+else:
+    pack_question = st.text_input(
+        "Enter your question for context packing",
+        key="pack_question",
+    )
+
+    token_budget = st.slider(
+        "Maximum context tokens",
+        min_value=500,
+        max_value=5000,
+        value=3000,
+        step=100
+    )
+    
+    if st.button("Pack Context") and pack_question.strip():
+        try:
+            with st.spinner("Retrieving, reranking, selecting, and packing context..."):
+                retrieval_output = st.session_state.multi_query_retriever.retrieve(
+                    pack_question,
+                    top_k=20,
+                )
+                candidates = retrieval_output["results"]
+
+                reranked_chunks = st.session_state.reranker.rerank(
+                    query=pack_question,
+                    chunks=candidates,
+                    top_k=20,
+                )
+
+                mmr_chunks = st.session_state.mmr_selector.select(
+                    query=pack_question,
+                    chunks=reranked_chunks,
+                    top_k=10,
+                    lambda_mult=0.5,
+                )
+
+                packed = st.session_state.context_packer.pack(
+                    chunks=mmr_chunks,
+                    max_tokens=token_budget,
+                )
+
+            col1, col2, col3 = st.columns(3)
+            col1.metric("Used Tokens", f"{packed['used_tokens']} / {packed['max_tokens']}")
+            col2.metric("Included Chunks", len(packed["chunks"]))
+            col3.metric("Skipped Chunks", len(packed["skipped_chunks"]))
+
+            if packed["context"]:
+                st.subheader("Final Packed Context")
+                st.text_area(
+                    "Context sent to LLM",
+                    value=packed["context"],
+                    height=350,
+                    key="packed_context_output",
+                )
+            else:
+                st.warning("No chunks fit within the selected token budget.")
+
+        except Exception as error:
+            st.error(f"Context packing failed: {error}")
