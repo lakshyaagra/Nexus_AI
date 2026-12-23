@@ -1,7 +1,7 @@
 import os
 import streamlit as st
 
-from src.rag_pipeline import ask_nexus
+from src.rag_pipeline import ask_nexus, build_advanced_pipeline
 from src.pdf_loader import extract_pdf_pages
 from src.chunker import chunk_pages
 from src.embedder import embed_chunks
@@ -749,3 +749,102 @@ else:
 
         except Exception as error:
             st.error(f"Context packing failed: {error}")
+
+# -------------------------
+# ADVANCED RAG PIPELINE (DAY 20)
+# -------------------------
+st.divider()
+st.header("Advanced RAG Pipeline (Multi-Query -> Rerank -> MMR -> Pack)")
+
+if (
+    "multi_query_retriever" not in st.session_state
+    or "reranker" not in st.session_state
+    or "mmr_selector" not in st.session_state
+    or "context_packer" not in st.session_state
+):
+    st.info(
+        "Build Hybrid Search and Multi-Query Search first (and ensure "
+        "GEMINI_API_KEY/GEMINI_MODEL are set) to run Advanced RAG."
+    )
+else:
+    adv_question = st.text_input(
+        "Ask a question using Advanced RAG",
+        key="adv_rag_question",
+    )
+
+    col_a, col_b, col_c = st.columns(3)
+    adv_budget = col_a.number_input(
+        "Context token budget",
+        min_value=500,
+        max_value=8000,
+        value=2000,
+        step=250,
+        key="adv_budget",
+    )
+    adv_rerank_k = col_b.number_input(
+        "Rerank top-K",
+        min_value=1,
+        max_value=20,
+        value=10,
+        key="adv_rerank_k",
+    )
+    adv_final_k = col_c.number_input(
+        "MMR final top-K",
+        min_value=1,
+        max_value=10,
+        value=5,
+        key="adv_final_k",
+    )
+
+    if st.button("Run Advanced RAG", type="primary") and adv_question.strip():
+        try:
+            with st.spinner("Running Advanced RAG pipeline..."):
+                advanced_pipeline = build_advanced_pipeline(
+                    multi_query_retriever=st.session_state.multi_query_retriever,
+                    reranker=st.session_state.reranker,
+                    mmr_selector=st.session_state.mmr_selector,
+                    context_packer=st.session_state.context_packer,
+                )
+
+                adv_result = ask_nexus(
+                    question=adv_question,
+                    retriever=NexusRetriever(),
+                    use_advanced_rag=True,
+                    advanced_pipeline=advanced_pipeline,
+                )
+
+            status = adv_result.get("status")
+            if status == "answered":
+                st.success("Answer generated")
+            elif status == "partial":
+                st.warning("Partially supported answer")
+            elif status == "abstained":
+                st.info("Insufficient document evidence")
+            elif status == "citation_error":
+                st.error("Citation verification failed")
+            else:
+                st.error(f"Pipeline status: {status}")
+
+            st.markdown(adv_result.get("answer", ""))
+
+            if adv_result.get("citations"):
+                st.subheader("Sources")
+                for src_item in adv_result["citations"]:
+                    pages = src_item.get("page_numbers", [])
+                    page_text = ", ".join(map(str, pages)) if pages else "N/A"
+                    st.markdown(
+                        f"**[{src_item.get('citation_id')}]** "
+                        f"{src_item.get('source', 'Unknown')} — Pages: {page_text}"
+                    )
+
+            with st.expander("Pipeline Diagnostics & Timings"):
+                st.json({
+                    "retrieved_count": adv_result.get("retrieved_count"),
+                    "reranked_count": adv_result.get("reranked_count"),
+                    "selected_count": adv_result.get("selected_count"),
+                    "packed_count": adv_result.get("packed_count"),
+                    "timings": adv_result.get("timings", {}),
+                })
+
+        except Exception as error:
+            st.error(f"Advanced RAG failed: {error}")
