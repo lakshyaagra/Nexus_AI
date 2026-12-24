@@ -36,3 +36,20 @@ def generate_answer(question, context):
         raise RuntimeError("Gemini returned an empty response")
 
     return response.text.strip()
+
+def evaluator_generate(prompt: str) -> str:
+    if not prompt or not prompt.strip():
+        raise ValueError("Prompt cannot be empty")
+
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=prompt,
+    )
+
+    if not response.text:
+        raise RuntimeError("Gemini returned an empty response")
+
+    text = response.text.strip()
+    if text.startswith("```"):
+        text = text.strip("`").removeprefix("json").strip()
+    return text
