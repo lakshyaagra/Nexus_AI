@@ -130,12 +130,29 @@ class AdvancedRAGPipeline:
                 selected_chunks
             )
 
+            def _chunk_id(chunk):
+                return chunk.get("id") or chunk.get("chunk_id")
+
             return {
                 "status": grounding_result["status"],
                 "answer": answer,
                 "citations": citation_result.get("citations", []),
                 "sources": source_mapping,
                 "queries": retrieval_output.get("queries", {}),
+                # --- Added for evaluation_runner contract ---
+                "retrieved_chunk_ids": [
+                    cid for cid in (_chunk_id(c) for c in candidates) if cid is not None
+                ],
+                "reranked_chunk_ids": [
+                    cid for cid in (_chunk_id(c) for c in reranked_chunks) if cid is not None
+                ],
+                "mmr_chunk_ids": [
+                    cid for cid in (_chunk_id(c) for c in selected_chunks) if cid is not None
+                ],
+                "packed_chunk_ids": [
+                    cid for cid in (_chunk_id(c) for c in packed.get("chunks", [])) if cid is not None
+                ],
+                "packed_context": context,
                 "retrieved_count": len(candidates),
                 "reranked_count": len(reranked_chunks),
                 "selected_count": len(selected_chunks),
